@@ -1,0 +1,1696 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>专业版-如何Video分镜拆合引擎-V6.1 (节点版+赞助版)</title> 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script> 
+<style> 
+    :root { 
+        --bg-dark: #121212; 
+        --grid-color: rgba(255, 255, 255, 0.05); 
+        --node-bg: #1e1e1e; 
+        --node-header: #2a2a2a; 
+        --primary: #c0c0c0; /* 节点选中边框颜色 */
+        --text-main: #e0e0e0; 
+        --text-muted: #888; 
+        --port-color: #6a6a6a; /* 端口默认颜色 */
+        --port-hover-color: #e0e0e0; /* 端口悬浮颜色 */
+        --accent-blue: #007bff; /* 强调蓝，用于按钮等 */
+    }
+    body, html { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: var(--bg-dark); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; user-select: none; }
+    
+    .top-bar { position: absolute; top: 0; left: 0; width: 100%; height: 60px; background: rgba(18, 18, 18, 0.85); backdrop-filter: blur(10px); border-bottom: 1px solid rgba(255,255,255,0.05); z-index: 100; display: flex; align-items: center; padding: 0 20px; box-sizing: border-box; gap: 12px; color: white; }
+    .brand { font-weight: bold; font-size: 16px; color: white; text-decoration: none; display: flex; align-items: center; gap: 8px;}
+    .brand span { color: var(--text-main); }
+    .brand-logo { width: 22px; height: 22px; border-radius: 4px; object-fit: contain; }
+    /* --- 替换你的 Logo 图片 Base64 代码 --- */
+    
+
+    .hint { font-size: 12px; color: var(--text-muted); margin-left: 10px; border-left: 1px solid #333; padding-left: 15px;}
+    
+    .control-panel { display: flex; align-items: center; gap: 8px; /* background: rgba(0, 0, 0, 0.4); */ padding: 5px 6px 5px 12px; /* border-radius: 8px; border: 1px solid rgba(255,255,255,0.05); box-shadow: inset 0 1px 3px rgba(0,0,0,0.5); */ }
+    .setting-label { font-size: 12px; color: #999; margin-right: 2px; font-weight: bold; pointer-events: none;}
+    .arrow-indicator { color: rgba(255,255,255,0.2); font-size: 14px; margin: 0 4px; pointer-events: none; }
+    .top-divider { width: 1px; height: 24px; background: rgba(255,255,255,0.1); margin: 0 4px; }
+
+    select, .btn, .node-param-select { background: #2a2a2a; color: var(--text-main); border: 1px solid rgba(255,255,255,0.15); padding: 6px 10px; border-radius: 6px; font-size: 13px; cursor: pointer; outline: none; transition: 0.2s;}
+    select:hover, .btn:hover, .node-param-select:hover { background: #3a3a3a; border-color: rgba(255,255,255,0.3); color: #fff;}
+    .btn-primary { background: var(--accent-blue); color: #fff; border: none; font-weight: bold; }
+    .btn-primary:hover { background: #0069d9; color: #fff; }
+
+    /* --- 赞助按钮特调样式 --- */
+    .btn-sponsor { background: transparent; border: 1px dashed rgba(255,255,255,0.3) !important; color: #b0b0b0 !important; font-weight: bold; transition: 0.3s; margin-left: 8px; display: flex; align-items: center; gap: 4px; }
+    .btn-sponsor:hover { background: rgba(255,255,255,0.1) !important; border-color: #fff !important; color: #fff !important; transform: translateY(-1px); box-shadow: 0 4px 10px rgba(0,0,0,0.3); }
+
+    .zoom-controls { position: absolute; bottom: 30px; left: 30px; background: rgba(30, 30, 30, 0.8); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; display: flex; align-items: center; z-index: 100; overflow: hidden; }
+    .zoom-btn { background: transparent; border: none; color: var(--text-main); width: 36px; height: 36px; font-size: 18px; cursor: pointer; border-right: 1px solid rgba(255,255,255,0.1); }
+    .zoom-btn:hover { background: rgba(255,255,255,0.1); color: #fff;}
+    .zoom-level { padding: 0 15px; color: var(--text-muted); font-size: 12px; font-weight: bold; min-width: 40px; text-align: center; border-right: 1px solid rgba(255,255,255,0.1);}
+
+    #canvas-container { width: 100%; height: 100%; position: relative; cursor: default; }
+    #canvas-container.panning { cursor: grab; }
+    #canvas-container.panning:active { cursor: grabbing; }
+    #grid-bg { position: absolute; top: -5000px; left: -5000px; width: 10000px; height: 10000px; pointer-events: none; background-image: linear-gradient(to right, var(--grid-color) 1px, transparent 1px), linear-gradient(to bottom, var(--grid-color) 1px, transparent 1px); background-size: 40px 40px; transform-origin: 5000px 5000px; }
+
+    #workspace { position: absolute; top: 0; left: 0; width: 0; height: 0; }
+    #svg-layer { position: absolute; top: -5000px; left: -5000px; width: 10000px; height: 10000px; pointer-events: none; z-index: 1;}
+        .conn-auto { fill: none; stroke: rgba(255, 255, 255, 0.2); stroke-width: 1.5; pointer-events: none; }
+        .conn-custom { fill: none; stroke: rgba(0, 123, 255, 0.7); stroke-width: 2; pointer-events: none; } /* 连接线的颜色更显眼 */
+        .conn-temp { fill: none; stroke: rgba(255, 255, 255, 0.2); stroke-width: 1.5; opacity: 0.6; pointer-events: none; }
+    
+    #selection-box { position: absolute; background: rgba(255, 255, 255, 0.05); border: 1px dashed rgba(255, 255, 255, 0.4); display: none; z-index: 999; pointer-events: none; }
+
+    .node { position: absolute; background: var(--node-bg); border-radius: 8px; width: 220px; /* 节点默认宽度略微增加 */ box-shadow: 0 10px 20px rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.08); z-index: 2; display: flex; flex-direction: column; transition: border-color 0.1s; }
+    .node.selected { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.15), 0 10px 20px rgba(0,0,0,0.4); z-index: 3;}
+    .node-header { background: var(--node-header); padding: 8px 12px; border-top-left-radius: 8px; border-top-right-radius: 8px; cursor: move; font-size: 12px; font-weight: bold; color: var(--text-main); display: flex; align-items: center; border-bottom: 1px solid rgba(0,0,0,0.3); }
+    
+    .delete-btn { margin-left: auto; cursor: pointer; color: var(--text-muted); font-size: 16px; line-height: 1; padding: 0 4px; transition: 0.2s;}
+    .delete-btn:hover { color: #ffffff; transform: scale(1.2); }
+
+    .node-content { padding: 8px; position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; /* 增加内容间距 */ }
+    .node-content img { max-width: 100%; border-radius: 4px; pointer-events: none; }
+    
+    .node-param-group { width: 100%; display: flex; flex-direction: column; gap: 4px; }
+    .node-param-group label { font-size: 11px; color: var(--text-muted); text-align: left; width: 100%; margin-left: 2px; }
+    .node-param-select { width: 100%; box-sizing: border-box; } /* 确保 select 填充宽度 */
+
+    /* 源图节点特有样式 */
+    .source-node .node-content { padding-bottom: 12px; }
+    .source-node .upload-btn-inner { width: 100%; box-sizing: border-box; }
+
+
+    .node-composer { width: max-content; }
+    .composer-grid {
+        display: grid;
+        gap: 8px;
+        background: #080808;
+        padding: 8px;
+        border-radius: 6px;
+        box-sizing: border-box;
+        align-items: flex-start; /* 保持顶部对齐，避免高度不一致时底部错位 */
+        /* 修改这里：使用 CSS 变量来控制列数，并设定每列的宽度为 220px */
+        grid-template-columns: repeat(var(--grid-cols, 3), 200px); /* 预览宽度调整为200px */
+        width: fit-content; /* 让网格容器的宽度适应其内容 */
+        justify-content: center; /* 让整个网格在父容器中居中 */
+    }
+    
+    .slot {
+    background: #1a1a1a;
+    border: 1px dashed rgba(255, 255, 255, 0.15);
+    position: relative;
+    width: 200px;
+    height: auto; 
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    transition: aspect-ratio 0.3s ease;
+}
+
+.slot img {
+    /* ✅ 关键改动：移除 position: absolute，使用 flex 布局 */
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center center;
+    flex-shrink: 0; /* 防止图片被压缩 */
+    pointer-events: none;
+}
+
+    .slot-delete { position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; background: rgba(60, 60, 60, 0.9); color: white; font-size: 14px; border-radius: 50%; display: none; align-items: center; justify-content: center; cursor: pointer; opacity: 0; transition: 0.2s; z-index: 20; line-height: 1; padding-bottom: 2px; box-sizing: border-box; }
+    .slot:has(img) .slot-delete { display: flex; }
+    .slot:hover .slot-delete { opacity: 1; }
+    .slot-delete:hover { transform: scale(1.1); background: #aaaaaa; color: #000; }
+
+    .port { width: 14px; height: 14px; background: var(--port-color); border: 2px solid var(--primary); border-radius: 50%; position: absolute; top: 50%; transform: translateY(-50%); z-index: 10; cursor: crosshair; transition: background 0.2s, transform 0.2s;}
+    .port:hover { background: var(--port-hover-color); transform: translateY(-50%) scale(1.5); }
+    .port-out { right: -8px; } 
+    .port-in { left: -8px; }
+    .port.disabled { opacity: 0.3; pointer-events: none; cursor: default; } /* 禁用端口样式 */
+
+    /* 端口瞄准区域 - 用三个矩形覆盖"左侧+内部"，排除上右下 */
+    /* ✅ 完全隐形，只提供碰撞检测功能，不显示可视化 */
+    .slot-hit-area {
+        position: absolute;
+        left: -20px;
+        top: 0;
+        width: calc(100% + 20px);
+        height: 100%;
+        z-index: 5;
+        cursor: crosshair;
+        pointer-events: auto;
+        background: transparent;
+        border: none;
+        box-sizing: border-box;
+    }
+
+    .download-icon { position: absolute; bottom: 12px; right: 12px; background: rgba(0,0,0,0.7); backdrop-filter: blur(4px); border: 1px solid rgba(255,255,255,0.2); color: white; width: 28px; height: 28px; border-radius: 50%; display: flex; justify-content: center; align-items: center; cursor: pointer; opacity: 0; transition: 0.2s; z-index: 5;}
+    .node:hover .download-icon { opacity: 1; }
+    .download-icon:hover { background: #e0e0e0; color: #000; transform: scale(1.1); }
+    .download-icon svg { width: 14px; height: 14px; fill: currentColor; }
+
+    /* ==========================================
+       ☕ 赞助开发者弹窗 核心样式 (Sponsor UI)
+       ========================================== */
+    #sponsor-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0, 0, 0, 0.8); backdrop-filter: blur(8px); display: flex; justify-content: center; align-items: center; z-index: 9999; opacity: 0; pointer-events: none; transition: opacity 0.3s ease; }
+    #sponsor-overlay.active { opacity: 1; pointer-events: auto; }
+    .sponsor-modal { background: #1a1a1a; padding: 36px 40px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.1); box-shadow: 0 30px 60px rgba(0,0,0,0.8); text-align: center; max-width: 600px; position: relative; transform: translateY(30px) scale(0.95); transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275); }
+    #sponsor-overlay.active .sponsor-modal { transform: translateY(0) scale(1); }
+    .sponsor-close { position: absolute; top: 16px; right: 20px; cursor: pointer; font-size: 28px; color: #666; transition: 0.2s; line-height: 1; font-family: sans-serif; }
+    .sponsor-close:hover { color: #fff; transform: scale(1.1); }
+    .sponsor-title { font-size: 22px; font-weight: bold; color: #eaeaea; margin-bottom: 12px; }
+    .sponsor-desc { font-size: 14px; color: #888; margin-bottom: 28px; line-height: 1.6; }
+    .qr-container { display: flex; gap: 24px; justify-content: center; }
+    .qr-box { background: #222; padding: 16px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.05); transition: 0.2s; }
+    .qr-box:hover { transform: translateY(-4px); border-color: rgba(255,255,255,0.2); background: #2a2a2a; box-shadow: 0 10px 20px rgba(0,0,0,0.3); }
+   .qr-img-wrapper { width: 220px; height: 220px; background: #fff; border-radius: 8px; overflow: hidden; display: flex; align-items: center; justify-content: center; transition: transform 0.3s; }
+.qr-box:hover .qr-img-wrapper { transform: scale(1.05); }
+.qr-img-wrapper img { width: 100%; height: 100%; object-fit: contain; }
+    .qr-label { font-size: 13px; color: #aaa; margin-top: 14px; display: flex; align-items: center; justify-content: center; gap: 6px; font-weight: bold; }
+    .qr-label.wx { color: #07c160; }
+    .qr-label.zfb { color: #1677ff; }
+</style>
+</head>
+<body>
+
+<div class="top-bar">
+    <a href="https://xhslink.com/m/8n3uglS0lPL" target="_blank" class="brand">
+        <!-- ▼▼▼ 1. 这里替换你的 Logo (把 src 里的内容换成你的图片或 base64) ▼▼▼ -->
+        <img class="brand-logo" src="https://i.postimg.cc/s2GN79PJ/黑底绿标黑字_2.png" alt="logo"> 
+        <!-- ▲▲▲ 1. Logo 替换位置 ▲▲▲ -->
+        <span>如何Video</span>
+    </a>
+    <div class="brand" style="color: #999; font-weight: normal; font-size: 14px;">分镜拆合引擎</div>
+
+    <div class="hint">左键框选 | 空格+左键平移 | Cmd+Z撤回 | Del键删除</div>
+    <div style="flex-grow: 1;"></div>
+    
+    <div class="control-panel">
+        <!-- 移除了全局的实时预设参数 -->
+        
+        <button class="btn btn-primary" id="addSourceNodeBtn">导入原图</button>
+        <input type="file" id="uploadInput" accept="image/*" style="display: none;"> <!-- 保持上传 input，但触发方式改变 -->
+
+        <button class="btn" id="addComposerNodeBtn">新建合成器</button>
+        
+        <!-- 【核心新增】：☕ 赞助按钮入口 -->
+        <button class="btn btn-sponsor" id="btnSponsor">☕ 赞助开发者</button>
+    </div>
+
+    <div class="top-divider"></div>
+    <button class="btn btn-primary" id="downloadSelectedBtn" style="display: none; margin-left: 4px;">导出所选 (0)</button>
+</div>
+
+<div class="zoom-controls">
+    <button class="zoom-btn" id="zoomOutBtn">−</button>
+    <div class="zoom-level" id="zoomDisplay">100%</div>
+    <button class="zoom-btn" id="zoomInBtn">+</button>
+</div>
+
+<div id="canvas-container">
+    <div id="grid-bg"></div>
+    <div id="workspace">
+        <svg id="svg-layer"></svg>
+        <div id="nodes-container"></div>
+        <div id="selection-box"></div>
+    </div>
+</div>
+
+<!-- ======================================================= -->
+<!-- 【核心新增】：☕ 赞助开发者弹窗结构 -->
+<!-- ======================================================= -->
+<div id="sponsor-overlay">
+    <div class="sponsor-modal">
+        <div class="sponsor-close" id="closeSponsor" title="关闭">×</div>
+        <div class="sponsor-title">☕ 请作者喝杯咖啡</div>
+        <div class="sponsor-desc">
+            如果这个小工具极大地提升了你的分镜排版效率<br>
+            你的打赏是我持续迭代、保持无广告纯净版的最大动力！
+        </div>
+        
+        <div class="qr-container">
+            <!-- 微信打赏码 -->
+            <div class="qr-box">
+                <div class="qr-img-wrapper">
+                    <!-- ▼▼▼ 2. 这里替换你的【微信收款码】(图片链接或 base64) ▼▼▼ -->
+                    <img src="https://i.postimg.cc/DzSt5KhR/mm_facetoface_collect_qrcode_1774942272655.png" alt="WeChat Pay">
+                    <!-- ▲▲▲ 2. 微信收款码替换位置 ▲▲▲ -->
+                </div>
+                <div class="qr-label wx">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8.2 14c-3.5 0-6.4-2.4-6.4-5.4 0-3 2.9-5.4 6.4-5.4 3.5 0 6.4 2.4 6.4 5.4 0 3-2.9 5.4-6.4 5.4zM16.5 20.5c-2.8 0-5.1-1.9-5.1-4.2 0-2.3 2.3-4.2 5.1-4.2s5.1 1.9 5.1 4.2c0 2.3-2.3 4.2-5.1 4.2z"/></svg>微信打赏
+                </div>
+            </div>
+            
+            <!-- 支付宝打赏码 -->
+            <div class="qr-box">
+                <div class="qr-img-wrapper">
+                    <!-- ▼▼▼ 3. 这里替换你的【支付宝收款码】(图片链接或 base64) ▼▼▼ -->
+                    <img src="https://i.postimg.cc/QMFRSrD4/1774942298300.jpg" alt="Alipay">
+                    <!-- ▲▲▲ 3. 支付宝收款码替换位置 ▲▲▲ -->
+                </div>
+                <div class="qr-label zfb">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M20 3H4c-.6 0-1 .4-1 1v16c0 .6.4 1 1 1h16c.6 0 1-.4 1-1V4c0-.6-.4-1-1-1zm-4 12c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zM8 7c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>支付宝赞助
+                </div>
+            </div>
+        </div>
+        
+        <!-- ▼▼▼ 4. (可选) 这里填你的微信号 ▼▼▼ -->
+        <div class="sponsor-desc" style="margin-top: 24px; margin-bottom: 0; font-size: 12px;">
+            无论多少，感谢支持！<br>有功能建议或合作，可加作者微信交流: [372845097]
+        </div>
+        <!-- ▲▲▲ 4. 微信占位符替换位置 ▲▲▲ -->
+    </div>
+</div>
+<script>
+    const container = document.getElementById('canvas-container');
+    const gridBg = document.getElementById('grid-bg');
+    const workspace = document.getElementById('workspace');
+    const nodesContainer = document.getElementById('nodes-container');
+    const svgLayer = document.getElementById('svg-layer');
+    const selectionBox = document.getElementById('selection-box');
+    const downloadSelectedBtn = document.getElementById('downloadSelectedBtn');
+    
+    // 顶部控制按钮
+    const addSourceNodeBtn = document.getElementById('addSourceNodeBtn');
+    const uploadInput = document.getElementById('uploadInput');
+    const addComposerNodeBtn = document.getElementById('addComposerNodeBtn');
+
+    let scale = 1, panX = window.innerWidth / 3, panY = 150;
+    let isPanning = false, isSelecting = false, isDraggingNodes = false;
+    let startMouseX, startMouseY, initialPanX, initialPanY;
+    let selStartX, selStartY; 
+    let spacePressed = false;
+    
+    let selectedNodes = new Set();
+    // 修改 splitImagesCache 存储结构，新增 originalWidth 和 originalHeight
+    // 同时也增加了 blobUrl，确保在撤销时能正确恢复图片显示
+    let splitImagesCache = {}; // { nodeId: { name, blob, originalImgSrc, originalWidth, originalHeight, blobUrl } }
+    let sourceNodeData = {}; // 存储源节点数据 { nodeId: { originalImg, originalImgUrl, quality, aspectRatio, gridType } }
+    let composerNodeData = {}; // 存储合成器节点数据 { nodeId: { gridType, aspectRatio } }
+
+    let autoLinks = []; // 用于源节点到拆分图节点的自动连接
+    let customLinks = []; // 用于拆分图节点到合成器槽位的自定义连接
+    let isDrawingLine = false, lineStartNodeId = null, tempLineX = 0, tempLineY = 0;
+    let nodeGlobalIndex = 1;
+
+    const downloadSvgIcon = `<svg viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>`;
+
+    let historyStack = [];
+    function saveState() {
+        historyStack.push({
+            html: nodesContainer.innerHTML,
+            autoLinks: JSON.parse(JSON.stringify(autoLinks)),
+            customLinks: JSON.parse(JSON.stringify(customLinks)),
+            splitImagesCache: deepClone(splitImagesCache), // 深拷贝缓存，防止引用问题
+            sourceNodeData: deepClone(sourceNodeData), // 深拷贝源节点数据
+            composerNodeData: deepClone(composerNodeData), // 深拷贝合成器节点数据
+            globalIdx: nodeGlobalIndex
+        });
+        if(historyStack.length > 30) historyStack.shift(); 
+    }
+
+    // 辅助函数：深拷贝对象，处理 Blob 和 Image 对象
+    function deepClone(obj) {
+        if (obj === null || typeof obj !== 'object') {
+            return obj;
+        }
+
+        if (obj instanceof Blob) {
+            // Blob 对象无法直接克隆，只能引用
+            return obj; 
+        }
+        if (obj instanceof Image) {
+            // Image 对象无法直接克隆，只能引用
+            return obj;
+        }
+
+        if (Array.isArray(obj)) {
+            const arrCopy = [];
+            for (let i = 0; i < obj.length; i++) {
+                arrCopy[i] = deepClone(obj[i]);
+            }
+            return arrCopy;
+        }
+
+        const objCopy = {};
+        for (const key in obj) {
+            if (Object.prototype.hasOwnProperty.call(obj, key)) {
+                objCopy[key] = deepClone(obj[key]);
+            }
+        }
+        return objCopy;
+    }
+
+    function undo() {
+        if(historyStack.length <= 1) return; // 至少保留一个状态，防止完全清空
+        
+        // 撤销前先释放当前的 Blob URL，避免内存泄漏
+        Object.values(splitImagesCache).forEach(cacheEntry => {
+            if (cacheEntry.blobUrl) {
+                URL.revokeObjectURL(cacheEntry.blobUrl);
+            }
+        });
+        Object.values(sourceNodeData).forEach(sourceEntry => {
+            if (sourceEntry.originalImgUrl) {
+                URL.revokeObjectURL(sourceEntry.originalImgUrl);
+            }
+        });
+
+        historyStack.pop(); // 移除当前状态
+        const state = historyStack[historyStack.length - 1]; // 获取上一个状态
+        if (!state) return; // 如果没有上一个状态，则不执行
+
+        nodesContainer.innerHTML = state.html;
+        autoLinks = state.autoLinks;
+        customLinks = state.customLinks;
+        splitImagesCache = state.splitImagesCache;
+        sourceNodeData = state.sourceNodeData;
+        composerNodeData = state.composerNodeData;
+        nodeGlobalIndex = state.globalIdx;
+
+        // 重新绑定事件监听器，因为 innerHTML 会移除旧的
+        rebindNodeEvents();
+        clearSelection();
+        drawConnections();
+        updateDownloadBtn(); // 更新下载按钮状态
+    }
+
+    // --- 新增：重新绑定节点事件 ---
+    function rebindNodeEvents() {
+        document.querySelectorAll('.node').forEach(node => {
+            // 重新绑定删除按钮
+            const deleteBtn = node.querySelector('.delete-btn');
+            if (deleteBtn) {
+                deleteBtn.onclick = (e) => {
+                    e.stopPropagation(); // 阻止事件冒泡到节点拖拽
+                    window.deleteNode(node.id);
+                };
+            }
+
+            // 重新绑定源图节点的“执行拆图”按钮
+            if (node.classList.contains('source-node')) {
+                const processBtn = node.querySelector('.process-split-btn');
+                if (processBtn) {
+                    processBtn.onclick = () => processSourceNode(node.id);
+                }
+            }
+
+            // 重新绑定合成器节点的清空和导出按钮
+            if (node.classList.contains('composer-node')) {
+                const clearBtn = node.querySelector('.clear-comp-btn');
+                if (clearBtn) clearBtn.onclick = () => window.clearComp(node.id);
+                const exportBtn = node.querySelector('.export-comp-btn');
+                if (exportBtn) exportBtn.onclick = () => window.exportComp(node.id);
+            }
+
+            // 重新绑定下载图标
+            const downloadIcon = node.querySelector('.download-icon');
+            if (downloadIcon) {
+                const nodeInfo = splitImagesCache[node.id];
+                if (nodeInfo && nodeInfo.blobUrl) { // 使用 blobUrl 进行下载
+                    downloadIcon.onclick = (e) => {
+                        e.stopPropagation();
+                        window.downloadSingle(nodeInfo.blobUrl, nodeInfo.name);
+                    };
+                }
+            }
+
+            // 重新绑定 select 变化事件
+            node.querySelectorAll('.node-param-select').forEach(select => {
+                select.onchange = (e) => {
+                    const nodeId = node.id;
+                    if (node.classList.contains('source-node')) {
+                        sourceNodeData[nodeId][select.dataset.param] = select.value;
+                    } else if (node.classList.contains('composer-node')) {
+                        composerNodeData[nodeId][select.dataset.param] = select.value;
+                        updateComposerNodeGrid(nodeId); // 更新合成器网格显示
+                    }
+                    saveState(); // 每次参数改变也保存状态
+                };
+            });
+        });
+
+         // 重新绑定槽位删除按钮
+         document.querySelectorAll('.slot-delete').forEach(btn => {
+            btn.onclick = (e) => {
+                e.stopPropagation();
+                clearSlotData(btn.dataset.node, btn.dataset.slot);
+            };
+        });
+        // 重新绑定槽位输入端口双击事件
+        document.querySelectorAll('.port-in.comp-port-in').forEach(port => {
+            // ✅ Bug Fix 4: 双击事件应该绑定在 .port-in 上，而不是 .slot 内部，
+            // 否则会和拉线冲突，或者难以触发。
+            // 且 .slot-delete 应该只清空槽位，不影响 port-in 的存在。
+            port.ondblclick = (e) => {
+                e.stopPropagation();
+                clearSlotData(port.dataset.node, port.dataset.slot);
+            };
+        });
+    }
+
+
+    function updateTransform() {
+        gridBg.style.transform = `translate(${panX - 5000}px, ${panY - 5000}px) scale(${scale})`;
+        workspace.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
+        document.getElementById('zoomDisplay').textContent = Math.round(scale * 100) + '%';
+    }
+
+    container.addEventListener('wheel', (e) => {
+        if(e.target.closest('.top-bar') || e.target.closest('.zoom-controls') || e.target.closest('.node-param-select')) return; // 忽略 select 元素的滚轮事件
+        e.preventDefault();
+
+        if (e.ctrlKey) {
+            const relX = (e.clientX - panX) / scale; 
+            const relY = (e.clientY - panY) / scale;
+            let delta = e.deltaY;
+            const newScale = Math.min(Math.max(0.1, scale * Math.exp(-delta * 0.003)), 3);
+            panX = e.clientX - relX * newScale; 
+            panY = e.clientY - relY * newScale;
+            scale = newScale; 
+        } else {
+            panX -= e.deltaX;
+            panY -= e.deltaY;
+        }
+        updateTransform();
+    }, { passive: false });
+
+    document.getElementById('zoomInBtn').onclick = () => { scale = Math.min(scale * 1.2, 3); updateTransform(); };
+    document.getElementById('zoomOutBtn').onclick = () => { scale = Math.max(scale / 1.2, 0.1); updateTransform(); };
+
+    window.addEventListener('keydown', e => { 
+        if(e.code === 'Space') { spacePressed = true; container.classList.add('panning'); } 
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
+        if(e.code === 'Backspace' || e.code === 'Delete') {
+            // 确保不是在输入框中删除，并且有选中的节点
+            if(e.target.tagName !== 'INPUT' && e.target.tagName !== 'TEXTAREA' && selectedNodes.size > 0) {
+                saveState(); // 在删除前保存状态
+                selectedNodes.forEach(node => window.deleteNode(node.id, false)); // false 表示不立即重绘连接
+                drawConnections(); // 统一重绘连接
+                clearSelection(); // 清除选中状态
+            }
+        }
+    });
+    window.addEventListener('keyup', e => { if(e.code === 'Space') { spacePressed = false; container.classList.remove('panning'); } });
+
+    window.deleteNode = function(nodeId, doDraw = true) {
+        if (doDraw) saveState(); 
+        const node = document.getElementById(nodeId); 
+        if(!node) return;
+        
+        // 删除与该节点相关的缓存和数据
+        if (node.classList.contains('source-node')) {
+            // 如果是源节点，删除其拆分出的所有子节点和相关缓存
+            document.querySelectorAll(`.split-node[data-source="${nodeId}"]`).forEach(splitNode => {
+                // ✅ 释放 Blob URL
+                const cacheData = splitImagesCache[splitNode.id];
+                if (cacheData?.blobUrl) {
+                    URL.revokeObjectURL(cacheData.blobUrl);
+                }
+                delete splitImagesCache[splitNode.id];
+                splitNode.remove();
+            });
+            // ✅ 释放源节点的 Blob URL
+            const sourceData = sourceNodeData[nodeId];
+            if (sourceData?.originalImgUrl) {
+                URL.revokeObjectURL(sourceData.originalImgUrl);
+            }
+            delete sourceNodeData[nodeId];
+            autoLinks = autoLinks.filter(l => l.from !== nodeId);
+        } else if (node.classList.contains('split-node')) {
+            // ✅ 释放 Blob URL
+            const cacheData = splitImagesCache[nodeId];
+            if (cacheData?.blobUrl) {
+                URL.revokeObjectURL(cacheData.blobUrl);
+            }
+            delete splitImagesCache[nodeId];
+            autoLinks = autoLinks.filter(l => l.to !== nodeId);
+            customLinks = customLinks.filter(l => l.from !== nodeId);
+        } else if (node.classList.contains('composer-node')) {
+            delete composerNodeData[nodeId];
+            customLinks = customLinks.filter(l => l.toComp !== nodeId);
+        }
+
+        // 删除通用的链接
+        customLinks = customLinks.filter(l => l.from !== nodeId && l.toComp !== nodeId);
+        autoLinks = autoLinks.filter(l => l.from !== nodeId && l.to !== nodeId);
+
+        node.remove(); 
+        selectedNodes.delete(node);
+        
+        updateDownloadBtn(); 
+        if (doDraw) drawConnections();
+    };
+
+    function getSafeY() {
+        const nodes = document.querySelectorAll('.node');
+        if (nodes.length === 0) return (-panY + window.innerHeight / 3) / scale;
+        let maxBottom = -99999;
+        nodes.forEach(n => {
+            const bottom = parseFloat(n.style.top) + n.offsetHeight;
+            if(bottom > maxBottom) maxBottom = bottom;
+        });
+        return maxBottom + 60; // 留出一点间隔
+    }
+
+    container.addEventListener('dblclick', (e) => {
+        // 双击输入端口断开连接
+        if (e.target.classList.contains('port-in') && e.target.classList.contains('comp-port-in')) { // 确保是合成器槽位的输入端口
+            clearSlotData(e.target.dataset.node, e.target.dataset.slot);
+        }
+    });
+    
+    container.addEventListener('click', (e) => {
+        // 点击槽位删除按钮断开连接
+        if (e.target.classList.contains('slot-delete')) {
+            clearSlotData(e.target.dataset.node, e.target.dataset.slot);
+        }
+    });
+
+    // ✅ Bug Fix 4: 清空槽位时，port-in 不能清空
+    function clearSlotData(compId, slotId) {
+        saveState();
+        customLinks = customLinks.filter(l => !(l.toComp === compId && l.toSlot === slotId));
+        
+        // 仅移除图片元素，保持 slot 容器和 port-in、slot-delete 按钮
+        const slotDiv = document.querySelector(`#${compId} .slot[data-slot="${slotId}"]`);
+        if (slotDiv) {
+            const imgEl = slotDiv.querySelector('img');
+            if (imgEl) imgEl.remove();
+
+            // 根据合成器节点的比例设置来决定是否清除 aspect-ratio
+            const compNode = document.getElementById(compId);
+            if (compNode && composerNodeData[compId]) {
+                const lockedRatio = parseFloat(composerNodeData[compId].aspectRatio || 0);
+                if (lockedRatio === 0) { // 默认原图比例
+                    slotDiv.style.aspectRatio = `16 / 9`; // 恢复默认预览比例，等待新图连接
+                } else { // 固定比例
+                    slotDiv.style.aspectRatio = `${lockedRatio} / 1`; // 保持固定比例
+                }
+            }
+        }
+        drawConnections();
+    }
+
+    container.addEventListener('mousedown', (e) => {
+        // 排除顶部栏、缩放按钮、下载图标、删除按钮、赞助弹窗等交互元素
+        if(e.target.closest('.top-bar') || e.target.closest('.zoom-controls') || e.target.closest('.download-icon') || e.target.closest('.delete-btn') || e.target.closest('.slot-delete') || e.target.tagName === 'BUTTON' || e.target.closest('#sponsor-overlay') || e.target.classList.contains('node-param-select')) return;
+
+        // 开始绘制连接线 (从 port-out 端口开始)
+        if (e.target.classList.contains('port-draw-start')) {
+            isDrawingLine = true; 
+            lineStartNodeId = e.target.closest('.node').id;
+            e.stopPropagation(); // 阻止事件冒泡到节点拖拽
+            return;
+        }
+
+        // 平移画布 (空格键或鼠标中键)
+        if (spacePressed || e.button === 1) {
+            isPanning = true; container.classList.add('panning');
+            startMouseX = e.clientX; startMouseY = e.clientY;
+            initialPanX = panX; initialPanY = panY;
+            return;
+        }
+
+        const clickedNode = e.target.closest('.node');
+        if (clickedNode && e.button === 0) {
+            // 选中/取消选中节点
+            if (!selectedNodes.has(clickedNode) && !e.shiftKey) { clearSelection(); selectNode(clickedNode); } 
+            else if (e.shiftKey) { selectedNodes.has(clickedNode) ? deselectNode(clickedNode) : selectNode(clickedNode); }
+            
+            isDraggingNodes = true; startMouseX = e.clientX; startMouseY = e.clientY;
+            selectedNodes.forEach(n => { n.dataset.initX = parseFloat(n.style.left); n.dataset.initY = parseFloat(n.style.top); });
+            e.stopPropagation(); // 阻止事件冒泡到框选
+            return;
+        }
+
+        // 框选 (点击空白区域)
+        if (e.button === 0 && !clickedNode) {
+            if(!e.shiftKey) clearSelection();
+            isSelecting = true; 
+            const rect = workspace.getBoundingClientRect();
+            selStartX = (e.clientX - rect.left) / scale; 
+            selStartY = (e.clientY - rect.top) / scale;
+            selectionBox.style.display = 'block'; 
+            selectionBox.style.left = selStartX + 'px'; 
+            selectionBox.style.top = selStartY + 'px';
+            selectionBox.style.width = '0px'; 
+            selectionBox.style.height = '0px';
+        }
+    });
+
+    window.addEventListener('mousemove', (e) => {
+        if (isDrawingLine) {
+            const wsRect = workspace.getBoundingClientRect(); 
+            // 减去 workspace 的 translate (panX, panY) 和缩放 scale 来获取正确的 SVG 坐标
+            tempLineX = (e.clientX - wsRect.left) / scale + 5000; 
+            tempLineY = (e.clientY - wsRect.top) / scale + 5000;
+            drawConnections(); 
+            return;
+        }
+        if (isPanning) {
+            panX = initialPanX + (e.clientX - startMouseX); 
+            panY = initialPanY + (e.clientY - startMouseY);
+            updateTransform();
+        }
+        else if (isDraggingNodes) {
+            const deltaX = (e.clientX - startMouseX) / scale; 
+            const deltaY = (e.clientY - startMouseY) / scale;
+            selectedNodes.forEach(n => { 
+                n.style.left = `${parseFloat(n.dataset.initX) + deltaX}px`; 
+                n.style.top = `${parseFloat(n.dataset.initY) + deltaY}px`; 
+            });
+            drawConnections(); // 拖拽时实时更新连接线
+        }
+        else if (isSelecting) {
+            const rect = workspace.getBoundingClientRect();
+            const curX = (e.clientX - rect.left) / scale; 
+            const curY = (e.clientY - rect.top) / scale;
+            const left = Math.min(selStartX, curX); 
+            const top = Math.min(selStartY, curY);
+            const width = Math.abs(selStartX - curX); 
+            const height = Math.abs(selStartY - curY);
+            
+            selectionBox.style.left = left + 'px'; 
+            selectionBox.style.top = top + 'px';
+            selectionBox.style.width = width + 'px'; 
+            selectionBox.style.height = height + 'px';
+
+            const boxRect = { l: left, r: left + width, t: top, b: top + height };
+            document.querySelectorAll('.node').forEach(node => {
+                const nx = parseFloat(node.style.left); 
+                const ny = parseFloat(node.style.top);
+                // 检查节点是否与选择框相交
+                const isIntersect = !(boxRect.l > nx + node.offsetWidth || boxRect.r < nx || boxRect.t > ny + node.offsetHeight || boxRect.b < ny);
+                if (isIntersect) selectNode(node); 
+                else if (!e.shiftKey) deselectNode(node); // 如果按住Shift键，则不取消已经选中的节点
+            });
+        }
+    });
+
+        window.addEventListener('mouseup', (e) => {
+        if (isDrawingLine) {
+            // 改进拉线瞄准体验 (TapNow 思路)
+            // 检测鼠标释放点是否在矩形瞄准区域或 port-in 端口内
+            let targetSlot = null;
+            let compId = null;
+            let slotId = null;
+            
+            // 方法1：检测是否点击在 .slot-hit-area 矩形区域上
+            const hitArea = e.target.closest('.slot-hit-area');
+            if (hitArea) {
+                compId = hitArea.dataset.node;
+                slotId = hitArea.dataset.slot;
+                targetSlot = document.querySelector(`.slot[data-slot="${slotId}"]`);
+            }
+            // 方法2：检测是否在 .port-in 上
+            if (!targetSlot) {
+                const portElement = e.target.closest('.port-in.comp-port-in');
+                if (portElement) {
+                    compId = portElement.dataset.node;
+                    slotId = portElement.dataset.slot;
+                    targetSlot = document.querySelector(`.slot[data-slot="${slotId}"]`);
+                }
+            }
+
+            if (targetSlot && compId && slotId) {
+                saveState(); // 在修改数据前保存状态
+                customLinks = customLinks.filter(l => !(l.toComp === compId && l.toSlot === slotId)); // 移除旧连接
+                customLinks.push({ from: lineStartNodeId, toComp: compId, toSlot: slotId }); // 添加新连接
+                
+                updateComposerNodeGrid(compId); // 刷新整个合成器预览
+            }
+            isDrawingLine = false; 
+            lineStartNodeId = null; 
+            drawConnections(); // 绘制连接线
+        }
+            
+        isPanning = false; 
+        if(!spacePressed) container.classList.remove('panning');
+
+        if (isDraggingNodes) {
+            // 只有当节点位置确实发生变化时才保存状态
+            if (selectedNodes.size > 0) {
+                const firstNode = Array.from(selectedNodes)[0];
+                if (parseFloat(firstNode.style.left) !== parseFloat(firstNode.dataset.initX) ||
+                    parseFloat(firstNode.style.top) !== parseFloat(firstNode.dataset.initY)) {
+                    saveState();
+                }
+            }
+            isDraggingNodes = false;
+        }
+
+        if (isSelecting) { 
+            isSelecting = false; 
+            selectionBox.style.display = 'none'; 
+        }
+    });
+
+    function selectNode(n) { n.classList.add('selected'); selectedNodes.add(n); updateDownloadBtn(); }
+    function deselectNode(n) { n.classList.remove('selected'); selectedNodes.delete(n); updateDownloadBtn(); }
+    function clearSelection() { selectedNodes.forEach(n => n.classList.remove('selected')); selectedNodes.clear(); updateDownloadBtn(); }
+    
+    function updateDownloadBtn() {
+        let count = 0; 
+        selectedNodes.forEach(node => { 
+            // 只有拆分图节点才能下载
+            if(node.classList.contains('split-node') && splitImagesCache[node.id]) count++; 
+        });
+        downloadSelectedBtn.style.display = count > 0 ? 'block' : 'none';
+        downloadSelectedBtn.textContent = `导出所选 (${count})`;
+    }
+
+    // --- 移除 uploadInput 的直接事件监听，现在通过 addSourceNodeBtn 触发 ---
+
+    // 新增：获取图片质量设置
+    function getQualitySettings(nodeId) {
+        // 质量设置现在可以从源节点内部获取
+        const sourceData = sourceNodeData[nodeId];
+        const qType = sourceData ? sourceData.quality : 'png'; // 默认 PNG
+        return {
+            mime: qType === 'png' ? 'image/png' : 'image/jpeg',
+            quality: qType === 'png' ? undefined : 0.95, // JPG 质量
+            ext: qType === 'png' ? 'png' : 'jpg'
+        };
+    }
+
+    // --- 新增：创建源图节点 ---
+    addSourceNodeBtn.addEventListener('click', () => {
+        uploadInput.click(); // 触发文件选择
+    });
+
+    // 辅助函数：处理文件并创建源节点
+    async function processAndCreateSourceNode(file, x, y) {
+        if (!file || !file.type.startsWith('image/')) {
+            alert('请拖放有效的图片文件。');
+            return;
+        }
+
+        const img = new Image();
+        const reader = new FileReader();
+
+        reader.onload = (e) => {
+            img.onload = () => {
+                saveState(); // 在创建新节点前保存状态
+
+                const nodeId = `node-${nodeGlobalIndex++}`;
+                // 使用传入的 x, y 或默认位置
+                const nodeX = x !== undefined ? x : (-panX + window.innerWidth / 4) / scale; 
+                const nodeY = y !== undefined ? y : getSafeY(); 
+
+                const originalImgUrl = URL.createObjectURL(file);
+
+                // 存储原始图片信息到 sourceNodeData
+                sourceNodeData[nodeId] = {
+                    originalImg: img, // 存储 Image 对象，方便后续处理
+                    originalImgUrl: originalImgUrl, // 存储临时的 Blob URL
+                    quality: 'png', // 默认值
+                    aspectRatio: '0', // 默认值
+                    gridType: '3' // 默认值
+                };
+
+                const node = document.createElement('div');
+                node.className = 'node source-node'; 
+                node.id = nodeId;
+                node.style.left = `${nodeX}px`; 
+                node.style.top = `${nodeY}px`;
+                node.innerHTML = `
+                    <div class="node-header"><span>源图</span><div class="delete-btn" onclick="window.deleteNode('${nodeId}')" title="删除源节点">×</div></div>
+                    <div class="node-content">
+                        <img src="${sourceNodeData[nodeId].originalImgUrl}" style="max-width: 140px; border: 1px solid rgba(255,255,255,0.1);">
+                        
+                        <div class="node-param-group">
+                            <label>画质：</label>
+                            <select class="node-param-select" data-param="quality">
+                                <option value="png" ${sourceNodeData[nodeId].quality === 'png' ? 'selected' : ''}>PNG 原画质 (无损)</option>
+                                <option value="jpg" ${sourceNodeData[nodeId].quality === 'jpg' ? 'selected' : ''}>JPG 标准画质 (95%)</option>
+                            </select>
+                        </div>
+
+                        <div class="node-param-group">
+                            <label>单格比例：</label>
+                            <select class="node-param-select" data-param="aspectRatio">
+                                <option value="0" ${sourceNodeData[nodeId].aspectRatio === '0' ? 'selected' : ''}>默认原图</option>
+                                <option value="1" ${sourceNodeData[nodeId].aspectRatio === '1' ? 'selected' : ''}>1:1 正方</option>
+                                <option value="0.5625" ${sourceNodeData[nodeId].aspectRatio === '0.5625' ? 'selected' : ''}>9:16 竖屏</option>
+                                <option value="1.7777" ${sourceNodeData[nodeId].aspectRatio === '1.7777' ? 'selected' : ''}>16:9 横屏</option>
+                                <option value="0.75" ${sourceNodeData[nodeId].aspectRatio === '0.75' ? 'selected' : ''}>3:4</option>
+                                <option value="1.3333" ${sourceNodeData[nodeId].aspectRatio === '1.3333' ? 'selected' : ''}>4:3 标准</option>
+                                <option value="1.5" ${sourceNodeData[nodeId].aspectRatio === '1.5' ? 'selected' : ''}>3:2</option>
+                                <option value="0.6666" ${sourceNodeData[nodeId].aspectRatio === '0.6666' ? 'selected' : ''}>2:3</option>
+                                <option value="1.25" ${sourceNodeData[nodeId].aspectRatio === '1.25' ? 'selected' : ''}>5:4</option>
+                                <option value="0.8" ${sourceNodeData[nodeId].aspectRatio === '0.8' ? 'selected' : ''}>4:5</option>
+                                <option value="2.3333" ${sourceNodeData[nodeId].aspectRatio === '2.3333' ? 'selected' : ''}>21:9</option>
+                            </select>
+                        </div>
+
+                        <div class="node-param-group">
+                            <label>宫格数：</label>
+                            <select class="node-param-select" data-param="gridType">
+                                <option value="2" ${sourceNodeData[nodeId].gridType === '2' ? 'selected' : ''}>4宫格 (2x2)</option>
+                                <option value="3" ${sourceNodeData[nodeId].gridType === '3' ? 'selected' : ''}>9宫格 (3x3)</option>
+                                <option value="4" ${sourceNodeData[nodeId].gridType === '4' ? 'selected' : ''}>16宫格 (4x4)</option>
+                                <option value="5" ${sourceNodeData[nodeId].gridType === '5' ? 'selected' : ''}>25宫格 (5x5)</option>
+                            </select>
+                        </div>
+                        
+                        <button class="btn btn-primary process-split-btn" style="width: 100%; box-sizing: border-box; margin-top: 8px;" onclick="processSourceNode('${nodeId}')">执行拆图</button>
+                    </div>
+                    <div class="port port-out port-draw-start" data-node="${nodeId}" title="拖线连接到合成器（或先执行拆图）"></div>
+                `;
+                nodesContainer.appendChild(node);
+                rebindNodeEvents(); // 重新绑定事件
+            };
+            img.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+    }
+
+    uploadInput.addEventListener('change', function(e) {
+        const file = e.target.files[0]; 
+        if (!file) return;
+        processAndCreateSourceNode(file); // 使用辅助函数创建节点
+        this.value = ''; // 清空文件输入框
+    });
+
+    // --- 新增：处理源图节点 (执行拆图) ---
+    window.processSourceNode = async function(sourceNodeId) {
+        saveState(); // 在执行拆图前保存状态
+
+        const sourceNode = document.getElementById(sourceNodeId);
+        if (!sourceNode) return;
+
+        const data = sourceNodeData[sourceNodeId];
+        if (!data || !data.originalImg) {
+            alert('源节点数据缺失或图片未加载！');
+            return;
+        }
+
+        const img = data.originalImg;
+        const size = parseInt(data.gridType);
+        const targetRatio = parseFloat(data.aspectRatio); // 单格目标比例
+        const qSettings = getQualitySettings(sourceNodeId); 
+        
+        // 移除之前可能存在的拆分图节点
+        document.querySelectorAll(`.split-node[data-source="${sourceNodeId}"]`).forEach(splitNode => {
+            window.deleteNode(splitNode.id, false); // 不立即重绘连接
+        });
+        autoLinks = autoLinks.filter(l => l.from !== sourceNodeId); // 清除旧的自动连接
+        
+        // ✅ 自动探测黑边：在理论切割线附近扫描像素亮度，自动内缩裁切位置
+        function detectTrimOffset(img, size) {
+            const scanCanvas = document.createElement('canvas');
+            scanCanvas.width = img.width;
+            scanCanvas.height = img.height;
+            const scanCtx = scanCanvas.getContext('2d');
+            scanCtx.drawImage(img, 0, 0);
+
+            const SCAN_HALF_WIDTH = 20;  // 在理论切割线两侧各扫描20px
+            const DARK_THRESHOLD = 30;   // 亮度低于30/255视为黑边
+            const DARK_RATIO = 0.6;      // 一列/行中超过60%的像素是暗的，才判定为黑边
+
+            // 探测某一列像素是否为黑边
+            function isColumnDark(x) {
+                if (x < 0 || x >= img.width) return false;
+                const pixelData = scanCtx.getImageData(x, 0, 1, img.height).data;
+                let darkCount = 0;
+                for (let i = 0; i < pixelData.length; i += 4) {
+                    const brightness = (pixelData[i] + pixelData[i+1] + pixelData[i+2]) / 3;
+                    if (brightness < DARK_THRESHOLD) darkCount++;
+                }
+                return (darkCount / (img.height)) > DARK_RATIO;
+            }
+
+            // 探测某一行像素是否为黑边
+            function isRowDark(y) {
+                if (y < 0 || y >= img.height) return false;
+                const pixelData = scanCtx.getImageData(0, y, img.width, 1).data;
+                let darkCount = 0;
+                for (let i = 0; i < pixelData.length; i += 4) {
+                    const brightness = (pixelData[i] + pixelData[i+1] + pixelData[i+2]) / 3;
+                    if (brightness < DARK_THRESHOLD) darkCount++;
+                }
+                return (darkCount / (img.width)) > DARK_RATIO;
+            }
+
+            // 在理论切割线附近，向外扩展探测黑边宽度
+            function measureDarkBand(theoreticalPos, isVertical) {
+                const checkFn = isVertical ? isColumnDark : isRowDark;
+                let bandStart = theoreticalPos;
+                let bandEnd = theoreticalPos;
+
+                // 向左/上扩展
+                for (let offset = 0; offset <= SCAN_HALF_WIDTH; offset++) {
+                    if (checkFn(theoreticalPos - offset)) {
+                        bandStart = theoreticalPos - offset;
+                    } else {
+                        break;
+                    }
+                }
+                // 向右/下扩展
+                for (let offset = 0; offset <= SCAN_HALF_WIDTH; offset++) {
+                    if (checkFn(theoreticalPos + offset)) {
+                        bandEnd = theoreticalPos + offset;
+                    } else {
+                        break;
+                    }
+                }
+                return { start: bandStart, end: bandEnd, width: bandEnd - bandStart + 1 };
+            }
+
+            // 收集所有垂直切割线和水平切割线处的黑边宽度
+            let maxColTrim = 0;
+            let maxRowTrim = 0;
+
+            for (let i = 1; i < size; i++) {
+                const theoreticalX = Math.round(img.width * i / size);
+                const band = measureDarkBand(theoreticalX, true);
+                if (band.width > 1) {
+                    maxColTrim = Math.max(maxColTrim, Math.ceil(band.width / 2) + 1);
+                }
+
+                const theoreticalY = Math.round(img.height * i / size);
+                const bandH = measureDarkBand(theoreticalY, false);
+                if (bandH.width > 1) {
+                    maxRowTrim = Math.max(maxRowTrim, Math.ceil(bandH.width / 2) + 1);
+                }
+            }
+
+            return { colTrim: maxColTrim, rowTrim: maxRowTrim };
+        }
+
+        const trimResult = detectTrimOffset(img, size);
+        const colTrim = trimResult.colTrim; // 每个格子左右各内缩的像素数
+        const rowTrim = trimResult.rowTrim; // 每个格子上下各内缩的像素数
+
+        const originalCellW = img.width / size;
+        const originalCellH = img.height / size;
+        
+        const startX = parseFloat(sourceNode.style.left) + sourceNode.offsetWidth + 80; // 拆分图节点放置在源节点右侧
+        const startY = parseFloat(sourceNode.style.top); 
+        const nodeWidth = 220; // 拆分图节点预览宽度
+        const gapX = 40, gapY = 20;
+
+        let maxRightEdge = startX; // 用于确定下一个合成器节点的初始位置
+
+        for (let r = 0; r < size; r++) {
+            for (let c = 0; c < size; c++) {
+                let sx = c * originalCellW + colTrim;
+                let sy = r * originalCellH + rowTrim;
+                let sWidth = originalCellW - colTrim * 2;
+                let sHeight = originalCellH - rowTrim * 2;
+                
+                let outputWidth, outputHeight; // 最终裁剪出的图片尺寸
+
+                if (targetRatio > 0) { // 固定比例裁剪
+                    const currentCellRatio = sWidth / sHeight;
+                    if (currentCellRatio > targetRatio) { // 原始格子比目标比例宽，高度定，裁左右
+                        sWidth = sHeight * targetRatio;
+                        sx += (originalCellW - sWidth) / 2; // 居中裁剪
+                    } else { // 原始格子比目标比例高，宽度定，裁上下
+                        sHeight = sWidth / targetRatio;
+                        sy += (originalCellH - sHeight) / 2; // 居中裁剪
+                    }
+                    outputWidth = sWidth; // 此时输出尺寸与裁剪尺寸相同
+                    outputHeight = sHeight;
+                } else { // 默认原图比例，无裁剪，直接输出原始格子内容
+                    outputWidth = sWidth;
+                    outputHeight = sHeight;
+                }
+                
+                // 四舍五入，确保整数像素
+                sx = Math.round(sx);
+                sy = Math.round(sy);
+                sWidth = Math.round(sWidth);
+                sHeight = Math.round(sHeight);
+                outputWidth = Math.round(outputWidth);
+                outputHeight = Math.round(outputHeight);
+
+
+                const canvas = document.createElement('canvas');
+                canvas.width = outputWidth; 
+                canvas.height = outputHeight;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(img, sx, sy, sWidth, sHeight, 0, 0, outputWidth, outputHeight);
+                
+                const blob = await new Promise(resolve => canvas.toBlob(resolve, qSettings.mime, qSettings.quality));
+                
+                const nodeId = `node-${nodeGlobalIndex++}`;
+                const blobUrl = URL.createObjectURL(blob);
+                
+                // ✅ 保存到缓存
+                splitImagesCache[nodeId] = { 
+                    name: `Shot_${r+1}-${c+1}.${qSettings.ext}`, 
+                    blob: blob,
+                    originalImgSrc: blobUrl, // 用于下载
+                    originalWidth: outputWidth, // 裁剪后的实际宽度
+                    originalHeight: outputHeight, // 裁剪后的实际高度
+                    blobUrl: blobUrl // 用于预览
+                };
+
+                // 计算拆分图节点位置
+                // 这里的 nodeWidth 是 CSS 预览宽度 220px
+                const nodeX = startX + c * (nodeWidth + gapX);
+                // 预览时，按照实际裁剪后的图片比例来设置高度，以 220px 宽度为基准
+                const previewHeight = nodeWidth * (outputHeight / outputWidth);
+                const nodeY = startY + r * (previewHeight + gapY + 40); // 40 为节点头部高度 + 底部留白
+
+                const node = document.createElement('div');
+                node.className = 'node split-node'; 
+                node.id = nodeId;
+                node.dataset.source = sourceNodeId;
+                node.style.left = `${nodeX}px`; 
+                node.style.top = `${nodeY}px`;
+                node.innerHTML = `
+                    <div class="node-header"><span>切图 ${r+1}-${c+1}</span><div class="delete-btn" onclick="window.deleteNode('${nodeId}')" title="删除">×</div></div>
+                    <div class="node-content">
+                        <img src="${blobUrl}" style="width: 100%; height: auto; display: block;">
+                        <div class="download-icon" title="快捷下载">${downloadSvgIcon}</div>
+                    </div>
+                    <div class="port port-in"></div><div class="port port-out port-draw-start" data-node="${nodeId}" title="按住拉线连接"></div>
+                `;
+                nodesContainer.appendChild(node);
+                autoLinks.push({ from: sourceNodeId, to: nodeId });
+
+                // 更新最大右边缘
+                if (nodeX + node.offsetWidth > maxRightEdge) {
+                    maxRightEdge = nodeX + node.offsetWidth;
+                }
+            }
+        }
+        
+        // 启用源节点的输出端口
+        sourceNode.querySelector('.port-out').classList.remove('disabled');
+        sourceNode.querySelector('.port-out').title = '已拆分，可连接';
+
+        // 重新绑定事件监听器
+        rebindNodeEvents(); 
+        drawConnections();
+        saveState();
+    };
+
+    // --- 新增：创建合成器节点 ---
+    addComposerNodeBtn.addEventListener('click', () => {
+        saveState(); // 在创建新节点前保存状态
+
+        const cId = `node-${nodeGlobalIndex++}`;
+        const defaultGridSize = 3; // 默认3x3
+        const defaultAspectRatio = 0; // 默认原图比例
+
+        composerNodeData[cId] = {
+            gridType: defaultGridSize.toString(),
+            aspectRatio: defaultAspectRatio.toString()
+        };
+
+        let compX = (-panX + window.innerWidth / 2) / scale; 
+        let compY = (-panY + window.innerHeight / 3) / scale; 
+
+        // 尝试将新合成器节点放置在所有节点的最右侧
+        const allNodes = document.querySelectorAll('.node');
+        if (allNodes.length > 0) {
+            let maxRight = -Infinity;
+            allNodes.forEach(n => {
+                const nodeRightEdge = parseFloat(n.style.left) + (n.offsetWidth || 220); // 使用默认节点宽度
+                if (nodeRightEdge > maxRight) maxRight = nodeRightEdge;
+            });
+            compX = maxRight + 150; // 在最右侧节点右边留出150px的间隔
+            compY = (-panY + window.innerHeight / 2) / scale - 150; // Y轴上居中偏上一点
+        }
+        
+        const node = document.createElement('div');
+        node.className = 'node composer-node'; 
+        node.id = cId;
+        node.style.left = `${compX}px`; 
+        node.style.top = `${compY}px`;
+        
+        node.innerHTML = `
+            <div class="node-header"><span>合成器</span><div class="delete-btn" onclick="window.deleteNode('${cId}')" title="删除合成器">×</div></div>
+            <div class="node-content">
+                <div class="node-param-group">
+                    <label>宫格数：</label>
+                    <select class="node-param-select" data-param="gridType">
+                        <option value="2" ${composerNodeData[cId].gridType === '2' ? 'selected' : ''}>4宫格 (2x2)</option>
+                        <option value="3" ${composerNodeData[cId].gridType === '3' ? 'selected' : ''}>9宫格 (3x3)</option>
+                        <option value="4" ${composerNodeData[cId].gridType === '4' ? 'selected' : ''}>16宫格 (4x4)</option>
+                        <option value="5" ${composerNodeData[cId].gridType === '5' ? 'selected' : ''}>25宫格 (5x5)</option>
+                    </select>
+                </div>
+                <div class="node-param-group">
+                    <label>整体比例：<span class="ratio-hint" style="color: #999; font-weight: normal; margin-left: 5px;"></span></label>
+                    <select class="node-param-select" data-param="aspectRatio">
+                        <option value="0" ${composerNodeData[cId].aspectRatio === '0' ? 'selected' : ''}>默认原图 (contain)</option>
+                        <option value="1" ${composerNodeData[cId].aspectRatio === '1' ? 'selected' : ''}>1:1 正方 (cover)</option>
+                        <option value="0.5625" ${composerNodeData[cId].aspectRatio === '0.5625' ? 'selected' : ''}>9:16 竖屏 (cover)</option>
+                        <option value="1.7777" ${composerNodeData[cId].aspectRatio === '1.7777' ? 'selected' : ''}>16:9 横屏 (cover)</option>
+                        <option value="0.75" ${composerNodeData[cId].aspectRatio === '0.75' ? 'selected' : ''}>3:4 (cover)</option>
+                        <option value="1.3333" ${composerNodeData[cId].aspectRatio === '1.3333' ? 'selected' : ''}>4:3 标准 (cover)</option>
+                        <option value="1.5" ${composerNodeData[cId].aspectRatio === '1.5' ? 'selected' : ''}>3:2 (cover)</option>
+                        <option value="0.6666" ${composerNodeData[cId].aspectRatio === '0.6666' ? 'selected' : ''}>2:3 (cover)</option>
+                        <option value="1.25" ${composerNodeData[cId].aspectRatio === '1.25' ? 'selected' : ''}>5:4 (cover)</option>
+                        <option value="0.8" ${composerNodeData[cId].aspectRatio === '0.8' ? 'selected' : ''}>4:5 (cover)</option>
+                        <option value="2.3333" ${composerNodeData[cId].aspectRatio === '2.3333' ? 'selected' : ''}>21:9 (cover)</option>
+                    </select>
+                </div>
+                <div class="composer-grid" id="grid_${cId}"></div>
+                <div style="display:flex; gap:8px; margin-top:8px; width:100%;">
+                    <button class="btn clear-comp-btn" style="flex:1; background:#333; border: 1px solid rgba(255,255,255,0.15);" onclick="window.clearComp('${cId}')" title="清空所有槽位连线">清空</button>
+                    <button class="btn btn-primary export-comp-btn" style="flex:2;" onclick="window.exportComp('${cId}')">导出合成大图</button>
+                </div>
+            </div>`;
+        
+        nodesContainer.appendChild(node);
+        updateComposerNodeGrid(cId); // 初始化网格显示
+        rebindNodeEvents(); // 重新绑定事件
+        saveState(); // 保存操作后的状态
+    });
+
+    // --- 新增：更新合成器节点的网格显示 ---
+    // ✅ 优化点 1 & 2: 预览和导出逻辑一致性
+    function updateComposerNodeGrid(compId) {
+        const gridContainer = document.getElementById(`grid_${compId}`);
+        const data = composerNodeData[compId];
+        if (!gridContainer || !data) return;
+
+        const size = parseInt(data.gridType);
+        const targetRatioVal = parseFloat(data.aspectRatio || 0); // 0 表示默认原图
+        const previewSlotWidth = 200; // 预览时的槽位宽度
+
+        gridContainer.innerHTML = '';
+        gridContainer.style.gridTemplateColumns = `repeat(${size}, ${previewSlotWidth}px)`;
+        gridContainer.style.setProperty('--grid-cols', size); // 更新 CSS 变量
+
+        for(let i=0; i<size*size; i++) {
+            const slotDiv = document.createElement('div');
+            slotDiv.className = 'slot';
+            slotDiv.dataset.slot = i;
+            
+            // 根据合成器节点的比例设置 slot 的 aspect-ratio
+            if (targetRatioVal > 0) { // 固定比例模式
+                slotDiv.style.aspectRatio = `${targetRatioVal} / 1`;
+            } else { // 默认原图模式，初始给一个默认比例，图片加载后更新
+                slotDiv.style.aspectRatio = `16 / 9`; // 临时默认值，会被图片实际比例覆盖
+            }
+
+            const existingLink = customLinks.find(l => l.toComp === compId && l.toSlot === i.toString());
+            
+            let imgEl = null;
+            if (existingLink) {
+                const fromImgNodeId = existingLink.from;
+
+                // ✅ 兼容两种来源：拆分图节点 或 源图节点（整图直连）
+                const splitNodeCacheEntry = splitImagesCache[fromImgNodeId];
+                const sourceEntry = sourceNodeData[fromImgNodeId];
+
+                // 优先从 splitImagesCache 取，取不到则从 sourceNodeData 取
+                const fromImgBlobUrl = splitNodeCacheEntry?.blobUrl || sourceEntry?.originalImgUrl || null;
+
+                // 用于默认原图模式下计算宽高比：优先用缓存中的精确尺寸，否则用 Image 对象
+                const knownWidth = splitNodeCacheEntry?.originalWidth || sourceEntry?.originalImg?.width || null;
+                const knownHeight = splitNodeCacheEntry?.originalHeight || sourceEntry?.originalImg?.height || null;
+
+                if (fromImgBlobUrl) {
+                    imgEl = document.createElement('img');
+                    imgEl.src = fromImgBlobUrl;
+
+                    imgEl.onload = () => {
+                        if (targetRatioVal === 0) {
+                            const w = knownWidth || imgEl.naturalWidth;
+                            const h = knownHeight || imgEl.naturalHeight;
+                            if (w && h) {
+                                const actualAspectRatio = w / h;
+                                slotDiv.style.aspectRatio = `${actualAspectRatio} / 1`;
+                            }
+                            imgEl.style.objectFit = 'contain';
+                            imgEl.style.objectPosition = 'center center';
+                        } else if (targetRatioVal > 0) {
+                            imgEl.style.objectFit = 'cover';
+                            imgEl.style.objectPosition = 'center center';
+                        }
+                        drawConnections();
+                    };
+
+                    imgEl.onerror = () => {
+                        console.error("预览图片加载失败:", fromImgBlobUrl);
+                        imgEl.alt = "加载失败";
+                        drawConnections();
+                    };
+
+                    imgEl.style.objectFit = targetRatioVal === 0 ? 'contain' : 'cover';
+                    imgEl.style.objectPosition = 'center center';
+                    imgEl.style.width = '100%';
+                    imgEl.style.height = '100%';
+                    slotDiv.appendChild(imgEl);
+                }
+            }
+
+            // ✅ Bug Fix 4: port-in 不能清空，一直存在
+            // port-in 圆钮
+            const portInDiv = document.createElement('div');
+            portInDiv.className = 'port port-in comp-port-in';
+            portInDiv.dataset.node = compId;
+            portInDiv.dataset.slot = i;
+            portInDiv.title = "双击此处断开连线";
+            slotDiv.appendChild(portInDiv);
+
+            // ✅ 改进拉线瞄准体验 (TapNow 思路)
+            // 用纯 CSS 矩形区域，更稳定更可靠
+            const hitAreaDiv = document.createElement('div');
+            hitAreaDiv.className = 'slot-hit-area';
+            hitAreaDiv.dataset.node = compId;
+            hitAreaDiv.dataset.slot = i;
+            slotDiv.appendChild(hitAreaDiv);
+
+            // 槽位删除按钮
+            const slotDeleteBtn = document.createElement('div');
+            slotDeleteBtn.className = 'slot-delete';
+            slotDeleteBtn.dataset.node = compId;
+            slotDeleteBtn.dataset.slot = i;
+            slotDeleteBtn.title = "断开并清空此槽位";
+            slotDeleteBtn.textContent = '×';
+            slotDiv.appendChild(slotDeleteBtn);
+
+            gridContainer.appendChild(slotDiv);
+        }
+        rebindNodeEvents();
+        drawConnections(); 
+    }
+    window.clearComp = function(cId) {
+        saveState();
+        customLinks = customLinks.filter(l => l.toComp !== cId);
+        
+        // 调用 updateComposerNodeGrid 刷新，它会清空并重新绘制所有 slot
+        updateComposerNodeGrid(cId); 
+    };
+
+    // ✅ 优化点 1 & 2: 合成器节点的实际导出逻辑
+    window.exportComp = async function(cId) {
+        const grid = document.getElementById(`grid_${cId}`); 
+        const data = composerNodeData[cId];
+        if (!grid || !data) return;
+
+        const size = parseInt(data.gridType);
+        const targetRatioVal = parseFloat(data.aspectRatio || 0); // 0 表示默认原图
+        const gap = 0;  // 合成时不需要间距
+
+        // ✅ 导出逻辑修订:
+        // 1. 各槽位宽度分辨率以已连线图片中最大 originalWidth 的图片分辨率为基准宽度，且设一个导出上限——单个槽位最大4096px上限。
+        // 2. 预览和导出逻辑一致：默认原图 (contain)，特定比例 (cover)。
+
+        // 收集所有已连接的图片信息，并找出最大 originalWidth
+        let maxOriginalWidth = 0;
+        const connectedSplitNodeIds = new Set(); // 存储已连接的拆分图节点ID
+
+        for (let i = 0; i < size * size; i++) {
+            const existingLink = customLinks.find(l => l.toComp === cId && l.toSlot === i.toString());
+            if (existingLink) {
+                connectedSplitNodeIds.add(existingLink.from);
+            }
+        }
+
+        if (connectedSplitNodeIds.size === 0) {
+            alert("请先拉线将图片连入槽位中！");
+            return;
+        }
+
+        // 计算基准宽度
+        connectedSplitNodeIds.forEach(splitNodeId => {
+            const splitNodeCache = splitImagesCache[splitNodeId];
+            if (splitNodeCache && splitNodeCache.originalWidth) {
+                maxOriginalWidth = Math.max(maxOriginalWidth, splitNodeCache.originalWidth);
+            }
+        });
+        
+        // 应用导出上限
+        const baseSlotWidth = Math.min(maxOriginalWidth, 4096); 
+        if (baseSlotWidth === 0) { // 如果没有有效宽度
+            alert("无法获取连接图片的原始宽度，请确保图片有效。");
+            return;
+        }
+
+        // 异步加载所有图片
+        const loadedImagesMap = new Map(); // Map<slotIndex, Image>
+        const imagesToLoadPromises = [];
+
+        for (let r = 0; r < size; r++) {
+            for (let c = 0; c < size; c++) {
+                const slotIndex = r * size + c;
+                const existingLink = customLinks.find(l => l.toComp === cId && l.toSlot === slotIndex.toString());
+                if (existingLink) {
+                    const fromImgNodeId = existingLink.from;
+
+                    // ✅ 兼容两种来源：拆分图节点 或 源图节点（整图直连）
+                    const splitNodeCacheEntry = splitImagesCache[fromImgNodeId];
+                    const sourceEntry = sourceNodeData[fromImgNodeId];
+                    const resolvedBlobUrl = splitNodeCacheEntry?.blobUrl || sourceEntry?.originalImgUrl || null;
+
+                    if (resolvedBlobUrl) {
+                        const img = new Image();
+                        img.crossOrigin = 'Anonymous';
+                        img.src = resolvedBlobUrl;
+
+                        const loadPromise = new Promise(resolve => {
+                            img.onload = () => {
+                                loadedImagesMap.set(slotIndex, img);
+                                resolve();
+                            };
+                            img.onerror = (e) => {
+                                console.error(`槽位 ${slotIndex} 的图片加载失败:`, resolvedBlobUrl, e);
+                                loadedImagesMap.set(slotIndex, null);
+                                resolve();
+                            };
+                        });
+                        imagesToLoadPromises.push(loadPromise);
+                    }
+                }
+            }
+        }
+        await Promise.all(imagesToLoadPromises);
+
+        // 获取质量设置 (从任意一个连接的拆分图的源节点获取，这里选择第一个)
+        let qSettings = { mime: 'image/png', quality: undefined, ext: 'png' };
+        if (connectedSplitNodeIds.size > 0) {
+            const firstSplitNodeId = Array.from(connectedSplitNodeIds)[0];
+            const sourceOfSplitNodeId = document.getElementById(firstSplitNodeId)?.dataset.source;
+            if (sourceOfSplitNodeId) {
+                qSettings = getQualitySettings(sourceOfSplitNodeId);
+            }
+        }
+
+        // 计算最终导出 Canvas 的尺寸
+        let totalCanvasWidth = size * baseSlotWidth + (size - 1) * gap;
+        let totalCanvasHeight = 0;
+
+        // 暂存每行的高度，因为默认原图模式下，每行高度可能不同
+        const rowHeights = Array(size).fill(0); 
+
+        for (let r = 0; r < size; r++) {
+            let currentRowMaxHeight = 0;
+            for (let c = 0; c < size; c++) {
+                const slotIndex = r * size + c;
+                const img = loadedImagesMap.get(slotIndex);
+                
+                let currentSlotCalculatedHeight = 0;
+
+                if (targetRatioVal === 0) { // 默认原图模式 (contain)
+                    if (img) {
+                        const imgRatio = img.naturalWidth / img.naturalHeight;
+                        // 统一宽度 baseSlotWidth，计算对应高度
+                        currentSlotCalculatedHeight = baseSlotWidth / imgRatio;
+                    } else {
+                        // 如果槽位没有图片，给一个默认高度，例如按 16:9 比例计算
+                        currentSlotCalculatedHeight = baseSlotWidth / (16 / 9); 
+                    }
+                } else { // 固定比例模式 (cover)
+                    currentSlotCalculatedHeight = baseSlotWidth / targetRatioVal;
+                }
+                currentRowMaxHeight = Math.max(currentRowMaxHeight, currentSlotCalculatedHeight);
+            }
+            rowHeights[r] = currentRowMaxHeight;
+        }
+
+        totalCanvasHeight = rowHeights.reduce((sum, height) => sum + height, 0) + (size - 1) * gap;
+
+        // 创建 Canvas 并绘制
+        const pixelRatio = Math.max(1, Math.min(window.devicePixelRatio || 1, 2)); // 考虑设备像素比
+        
+        const canvas = document.createElement('canvas');
+        canvas.width = totalCanvasWidth * pixelRatio;
+        canvas.height = totalCanvasHeight * pixelRatio;
+        
+        const ctx = canvas.getContext('2d');
+        ctx.scale(pixelRatio, pixelRatio);
+        ctx.imageSmoothingEnabled = true; // 导出时启用平滑，以获得更好质量
+        
+        ctx.fillStyle = '#000000'; // 背景色为黑色，用于留黑部分
+        ctx.fillRect(0, 0, totalCanvasWidth, totalCanvasHeight);
+
+        let currentY = 0;
+        for (let r = 0; r < size; r++) {
+            let currentX = 0;
+            const currentRowActualHeight = rowHeights[r]; // 该行所有槽位的实际高度
+
+            for (let c = 0; c < size; c++) {
+                const slotIndex = r * size + c;
+                const img = loadedImagesMap.get(slotIndex);
+                
+                const destX = Math.round(currentX);
+                const destY = Math.round(currentY);
+                const destWidth = Math.round(baseSlotWidth);
+                const destHeight = Math.round(currentRowActualHeight); // 目标绘制区域的高度
+
+                if (img) {
+                    const imgNaturalWidth = img.naturalWidth;
+                    const imgNaturalHeight = img.naturalHeight;
+                    const imgRatio = imgNaturalWidth / imgNaturalHeight;
+                    const destRatio = destWidth / destHeight;
+                    
+                    let sx = 0, sy = 0, sWidth = imgNaturalWidth, sHeight = imgNaturalHeight; // 源图像裁剪区域
+                    let drawX = destX, drawY = destY, drawWidth = destWidth, drawHeight = destHeight; // 目标绘制区域
+
+                    if (targetRatioVal === 0) { // 默认原图模式 (contain)
+                        if (imgRatio > destRatio) {
+                            // 图片比目标区域宽，按宽度适配，高度留黑
+                            drawHeight = destWidth / imgRatio;
+                            drawY = destY + (destHeight - drawHeight) / 2; // 垂直居中
+                        } else {
+                            // 图片比目标区域高，按高度适配，宽度留黑
+                            drawWidth = destHeight * imgRatio;
+                            drawX = destX + (destWidth - drawWidth) / 2; // 水平居中
+                        }
+                    } else { // 固定比例模式 (cover)
+                        if (imgRatio > destRatio) {
+                            // 图片比目标区域宽，裁剪左右
+                            sHeight = imgNaturalHeight;
+                            sWidth = imgNaturalHeight * destRatio;
+                            sx = (imgNaturalWidth - sWidth) / 2; // 居中裁剪
+                        } else {
+                            // 图片比目标区域高，裁剪上下
+                            sWidth = imgNaturalWidth;
+                            sHeight = imgNaturalWidth / destRatio;
+                            sy = (imgNaturalHeight - sHeight) / 2; // 居中裁剪
+                        }
+                    }
+                    
+                    ctx.drawImage(
+                        img,
+                        Math.round(sx), Math.round(sy), Math.round(sWidth), Math.round(sHeight),
+                        Math.round(drawX), Math.round(drawY), Math.round(drawWidth), Math.round(drawHeight)
+                    );
+                }
+                
+                currentX += baseSlotWidth + gap;
+            }
+            currentY += currentRowActualHeight + gap;
+        }
+
+        // 导出为 Blob
+        try {
+            canvas.toBlob((blob) => {
+                if (!blob) {
+                    alert("生成 Blob 失败，请重试");
+                    canvas.remove();
+                    return;
+                }
+                
+                const link = document.createElement('a');
+                const blobUrl = URL.createObjectURL(blob);
+                link.href = blobUrl;
+                link.download = `合成图_${cId}.${qSettings.ext}`;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                
+                // 立即释放内存
+                setTimeout(() => URL.revokeObjectURL(blobUrl), 100);
+                canvas.remove();
+
+                // 诊断信息 (可移除，方便调试)
+                console.log(`导出成功: 合成图_${cId}.${qSettings.ext} (${(blob.size / 1024 / 1024).toFixed(2)}MB)`);
+                console.log(`总分辨率: ${totalCanvasWidth}x${totalCanvasHeight} (实际像素: ${canvas.width}x${canvas.height})`);
+                console.log(`单个槽位基准宽度: ${baseSlotWidth}px`);
+                console.log(`处理模式: ${targetRatioVal === 0 ? '默认原图 (contain)' : '固定比例 (cover)'}`);
+
+            }, qSettings.mime, qSettings.quality);
+        } catch (error) {
+            console.error("生成图片或下载失败:", error);
+            alert("生成合成图失败，可能原因：图片跨域问题或内存不足。请检查浏览器控制台。");
+            canvas.remove();
+        }
+    };
+
+    function getPortSvgCoords(el) { 
+        const rect = el.getBoundingClientRect(); 
+        const wsRect = workspace.getBoundingClientRect(); 
+        // 这里的 5000 是因为 svg-layer 的 translate(-5000px, -5000px)
+        return { 
+            x: (rect.left - wsRect.left + rect.width/2) / scale + 5000, 
+            y: (rect.top - wsRect.top + rect.height/2) / scale + 5000 
+        }; 
+    }
+
+    function drawConnections() {
+        svgLayer.innerHTML = ''; // 清空所有旧连接线
+
+        // 绘制自动连接线 (源节点 -> 拆分图节点)
+        autoLinks.forEach(link => {
+            const source = document.getElementById(link.from); 
+            const target = document.getElementById(link.to);
+            if(source && target) {
+                // 源节点的输出端口
+                const sPort = source.querySelector('.port-out');
+                const tPort = target.querySelector('.port-in'); // 拆分图节点的输入端口
+                if (sPort && tPort) {
+                    const sCoords = getPortSvgCoords(sPort);
+                    const tCoords = getPortSvgCoords(tPort);
+                    
+                    const cpDist = Math.abs(tCoords.x - sCoords.x) / 2; // 控制点距离
+                    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+                    path.setAttribute('d', `M ${sCoords.x} ${sCoords.y} C ${sCoords.x + cpDist} ${sCoords.y}, ${tCoords.x - cpDist} ${tCoords.y}, ${tCoords.x} ${tCoords.y}`); 
+                    path.setAttribute('class', 'conn-auto'); 
+                    svgLayer.appendChild(path);
+                }
+            }
+        });
+
+        // 绘制自定义连接线 (拆分图节点 -> 合成器槽位)
+        customLinks.forEach(link => {
+            const source = document.getElementById(link.from); 
+            // ✅ Bug Fix 4: 端口现在是独立于图片的元素，使用 .port-in.comp-port-in
+            const targetPort = document.querySelector(`.port-in.comp-port-in[data-node="${link.toComp}"][data-slot="${link.toSlot}"]`);
+            if(source && targetPort) {
+                const sPort = source.querySelector('.port-out');
+                if (sPort) {
+                    const sCoords = getPortSvgCoords(sPort);
+                    const tCoords = getPortSvgCoords(targetPort); 
+                    
+                    const cpDist = Math.abs(tCoords.x - sCoords.x) / 2;
+                    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+                    path.setAttribute('d', `M ${sCoords.x} ${sCoords.y} C ${sCoords.x + cpDist} ${sCoords.y}, ${tCoords.x - cpDist} ${tCoords.y}, ${tCoords.x} ${tCoords.y}`); 
+                    path.setAttribute('class', 'conn-custom'); 
+                    svgLayer.appendChild(path);
+                }
+            }
+        });
+
+        // 绘制临时连接线 (拖拽时显示)
+        if (isDrawingLine && lineStartNodeId) {
+            const source = document.getElementById(lineStartNodeId);
+            if(source) {
+                const sPort = source.querySelector('.port-out');
+                if (sPort) {
+                    const sCoords = getPortSvgCoords(sPort);
+                    const cpDist = Math.abs(tempLineX - sCoords.x) / 2;
+                    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+                    path.setAttribute('d', `M ${sCoords.x} ${sCoords.y} C ${sCoords.x + cpDist} ${sCoords.y}, ${tempLineX - cpDist} ${tempLineY}, ${tempLineX} ${tempLineY}`); 
+                    path.setAttribute('class', 'conn-temp'); 
+                    svgLayer.appendChild(path);
+                }
+            }
+        }
+    }
+
+    // 单个图片下载
+    window.downloadSingle = (url, name) => { 
+        const a = document.createElement('a'); 
+        a.href = url; 
+        a.download = name; 
+        document.body.appendChild(a); // 必须添加到 body 才能触发下载
+        a.click(); 
+        document.body.removeChild(a);
+        // URL.revokeObjectURL(url); // 如果是 Blob URL，下载后应释放
+    };
+
+    // 批量下载选中的拆分图节点
+    downloadSelectedBtn.onclick = function() {
+        if(selectedNodes.size === 0) return;
+        const btn = this; 
+        const originalText = btn.textContent; 
+        btn.textContent = "打包中...";
+        btn.disabled = true; // 禁用按钮防止重复点击
+
+        const zip = new JSZip();
+        let filesAdded = 0;
+        selectedNodes.forEach(node => { 
+            // 只有拆分图节点才能加入压缩包
+            if(node.classList.contains('split-node')) {
+                const info = splitImagesCache[node.id]; 
+                if(info && info.blob) { // 确保 blob 存在
+                    zip.file(info.name, info.blob);
+                    filesAdded++;
+                }
+            }
+        });
+
+        if (filesAdded === 0) {
+            alert('没有选中的拆分图可以下载！');
+            btn.textContent = originalText;
+            btn.disabled = false;
+            return;
+        }
+
+        zip.generateAsync({type:"blob"}).then(content => {
+            const a = document.createElement('a'); 
+            a.href = URL.createObjectURL(content); 
+            a.download = "选中分镜拆合.zip"; 
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            btn.textContent = originalText; 
+            btn.disabled = false;
+            clearSelection();
+            URL.revokeObjectURL(a.href); // 释放生成的 Blob URL
+        }).catch(e => {
+            console.error("生成 ZIP 文件失败", e);
+            alert("生成 ZIP 文件失败，请稍后再试。");
+            btn.textContent = originalText;
+            btn.disabled = false;
+        });
+    };
+
+    // ==========================================
+    // ☕ 赞助模块交互逻辑
+    // ==========================================
+    const sponsorOverlay = document.getElementById('sponsor-overlay');
+    document.getElementById('btnSponsor').addEventListener('click', () => {
+        sponsorOverlay.classList.add('active');
+    });
+    document.getElementById('closeSponsor').addEventListener('click', () => {
+        sponsorOverlay.classList.remove('active');
+    });
+    // 点击背景遮罩层也能关闭
+    sponsorOverlay.addEventListener('click', (e) => {
+        if (e.target === sponsorOverlay) {
+            sponsorOverlay.classList.remove('active');
+        }
+    });
+
+    // ==========================================
+    // 拖放图片文件到画布功能
+    // ==========================================
+    container.addEventListener('dragover', (e) => {
+        e.preventDefault(); // 阻止默认行为，允许拖放
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = 'copy'; // 显示为可复制
+    });
+
+    container.addEventListener('drop', (e) => {
+        e.preventDefault(); // 阻止默认行为
+        e.stopPropagation();
+
+        const files = e.dataTransfer.files;
+        if (files.length > 0) {
+            const file = files[0];
+            // 获取鼠标释放时的画布坐标
+            const rect = workspace.getBoundingClientRect();
+            const dropX = (e.clientX - rect.left) / scale;
+            const dropY = (e.clientY - rect.top) / scale;
+            processAndCreateSourceNode(file, dropX, dropY);
+        }
+    });
+
+    // 初始化调用，确保界面正确显示
+    updateTransform();
+    saveState(); // 初始状态入栈
+</script>
+</body>
+</html>
